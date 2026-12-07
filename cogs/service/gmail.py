@@ -20,11 +20,14 @@ HANDLERS = (
     handlers.rakuten_ticket.RakutenTicketHandler,
     handlers.eplus.EplusHandler,
     handlers.paypay_fleamarket.PayPayFleamarketHandler,
+    handlers.iibc.IibcHandler,
+    handlers.myna_portal.MynaPortalHandler,
 )
 CAR_HANDLERS = (
     handlers.paypay_insurance.PayPayInsuranceHandler,
     handlers.times_car.TimesCarHandler,
 )
+CARSHARES_ADDRESS = handlers.carshares.CARSHARES_ADDRESS
 
 class GmailCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -71,6 +74,9 @@ class GmailCog(commands.Cog):
             car_sender = await self.sender(CAR_CHANNEL_ID or TARGET_CHANNNEL_ID)
             for handler_class in CAR_HANDLERS:
                 self.service.set_handler(handler_class(car_sender))
+            self.service.set_handler(
+                handlers.carshares.CarsharesHandler(car_sender)
+            )
             credit_card_sender = await self.sender(
                 CREDIT_CARD_THREAD_ID or TARGET_CHANNNEL_ID
             )

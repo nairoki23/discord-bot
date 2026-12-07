@@ -28,6 +28,9 @@ def register_handlers(service):
     service.set_handler(handlers.eplus.EplusHandler(send))
     service.set_handler(handlers.paypay_fleamarket.PayPayFleamarketHandler(send))
     service.set_handler(handlers.times_car.TimesCarHandler(send))
+    service.set_handler(handlers.carshares.CarsharesHandler(send))
+    service.set_handler(handlers.iibc.IibcHandler(send))
+    service.set_handler(handlers.myna_portal.MynaPortalHandler(send))
     for address in handlers.credit_card.CreditCardHandler.ADDRESSES:
         service.set_handler(
             handlers.credit_card.CreditCardHandler(send, address, service.mark_as_read)

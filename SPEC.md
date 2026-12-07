@@ -45,7 +45,7 @@
 |---|---|---|
 | `notification_channel_id` | 通知の送信先チャンネル（Gmail 通知、明日の予定） | `cogs/service/gmail.py`, `cogs/calendar.py` |
 | `credit_card_thread_id` | カード利用通知の送信先（未設定なら `notification_channel_id`） | `cogs/service/gmail.py` |
-| `car_channel_id` | PayPayほけん・Times CAR 通知の送信先（未設定なら `notification_channel_id`） | `cogs/service/gmail.py` |
+| `car_channel_id` | PayPayほけん・Times CAR・三井のカーシェアーズ通知の送信先（未設定なら `notification_channel_id`） | `cogs/service/gmail.py` |
 
 ---
 
