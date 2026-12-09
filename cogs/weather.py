@@ -1,4 +1,4 @@
-"""天気予報の定期通知と /weather コマンド。毎晩明日の天気、日曜の夜は来週の天気も送る。"""
+"""天気予報を表示する /weather コマンド。"""
 
 from datetime import date, datetime, timedelta
 from typing import Literal
@@ -17,14 +17,11 @@ from func.weather.forecast import (
     format_hourly,
     format_week,
 )
-from service.container import get_timer
-from utils.channels import get_channel_id
 from utils.check_user import interaction_user
 
 
 config = dotenv_values(".env")
 TIMEZONE = ZoneInfo(TIMEZONE_NAME)
-NOTIFY_HOUR = 22
 
 
 def _load_location() -> tuple[float, float] | None:
@@ -37,7 +34,6 @@ def _load_location() -> tuple[float, float] | None:
 class WeatherCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
-        self.timer = get_timer()
         self.location = _load_location()
         name = config.get("WEATHER_LOCATION_NAME") or ""
         self.location_suffix = f"（{name}）" if name else ""
@@ -85,38 +81,6 @@ class WeatherCog(commands.Cog):
             await interaction.followup.send("天気予報を取得できませんでした。")
             return
         await interaction.followup.send(message)
-
-    async def cog_load(self):
-        channel_id = get_channel_id("weather_channel_id") or get_channel_id("notification_channel_id")
-        if not channel_id or self.location is None:
-            return
-
-        async def notify() -> datetime:
-            tomorrow = datetime.now(TIMEZONE).date() + timedelta(days=1)
-            builders = []
-            # 日曜の夜（翌日が月曜）は来週一週間分も送る
-            if tomorrow.weekday() == 0:
-                builders.append(lambda: self._week_message("来週の天気", tomorrow))
-            builders.append(lambda: self._day_message("明日", tomorrow))
-            for build in builders:
-                try:
-                    message = await build()
-                    channel = await self.bot.fetch_channel(channel_id)
-                    await channel.send(message)
-                except Exception as exc:
-                    print(f"Weather notification failed: {exc}")
-            return self._next_notification_time()
-
-        self.timer.schedule(self._next_notification_time(), cb=notify)
-
-    @staticmethod
-    def _next_notification_time() -> datetime:
-        now = datetime.now(TIMEZONE)
-        next_run = now.replace(hour=NOTIFY_HOUR, minute=0, second=0, microsecond=0)
-        if next_run <= now:
-            next_run += timedelta(days=1)
-        # TimerService uses naive local datetimes.
-        return next_run.replace(tzinfo=None)
 
 
 async def setup(bot: commands.Bot):
