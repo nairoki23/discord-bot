@@ -21,6 +21,10 @@ class CalendarEvent:
         return isinstance(self.start, date) and not isinstance(self.start, datetime)
 
 
+class CalendarAuthenticationRequired(RuntimeError):
+    pass
+
+
 class GoogleCalendarService:
     def __init__(
         self,
@@ -149,7 +153,7 @@ class GoogleCalendarService:
     def _service(self):
         creds = self.get_creds()
         if creds is None:
-            raise RuntimeError("Googleアカウントが認証されていません")
+            raise CalendarAuthenticationRequired("Googleアカウントが認証されていません")
         return build("calendar", "v3", credentials=creds, cache_discovery=False)
 
     def _parse_event(self, item: dict, *, calendar_name: str = "") -> CalendarEvent:

@@ -1,7 +1,7 @@
 import asyncio
 import random
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from .job import Job
 
 class TimerService:
@@ -31,8 +31,8 @@ class TimerService:
         while True:
             job.next_run = self._apply_jitter(job.next_run, job.jitter)
 
-            now = datetime.now()
-            delay = (job.next_run - now).total_seconds()
+            clock_timezone = timezone.utc if job.next_run.utcoffset() is not None else None
+            delay = (job.next_run - datetime.now(clock_timezone)).total_seconds()
 
             if delay > 0:
                 await asyncio.sleep(delay)

@@ -115,6 +115,12 @@ Calendar と Gmail は同じ `GoogleAuth` を共有するので、一度の OAut
 付いているコマンド: `/today` `/calendar_week` `/calendar_add` `/usage` `/google_auth` `/gmail_*` 全部、`/status`。
 **付いていない**コマンド: `/ping` `/class` 系 `/timer` 系 `/alarm` 系 `/tracking` 系 `/spending`。
 
+### 2.4 通知からカレンダーに追加
+
+Bot の Gmail 通知や荷物追跡通知を右クリックまたは長押しし、「アプリ」から「カレンダーに追加」を選ぶ。`USER` に登録されたユーザーがタイトル・日時などを確認して送信すると、`GOOGLE_CALENDAR_ID` のカレンダーに追加する。詳細欄には元の通知へのリンクが入る。
+
+楽天チケット・イープラスの抽選申込通知は結果発表日や結果確認期間の開始を、当選通知は公演日時と会場をフォームに入れる。公演候補が複数ある場合は、登録する公演を選んでからフォームを開く。
+
 ## 4. テスト
 
 - `tests/test_google_calendar.py`: Calendar サービス（週範囲、イベント解析、作成、バリデーション、コンテナの共有）と `parse_local_datetime` / `format_events`。Google API は Fake で差し替え。

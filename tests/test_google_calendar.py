@@ -1,9 +1,12 @@
 import unittest
-from datetime import date, datetime
-from unittest.mock import patch
+from datetime import date, datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
 from zoneinfo import ZoneInfo
 
-from cogs.calendar import format_events, parse_local_datetime
+import discord
+
+from cogs.calendar import CalendarCog, format_events, parse_local_datetime
 from service import container
 from service.google.calendar import CalendarEvent, GoogleCalendarService
 
@@ -176,6 +179,225 @@ class CalendarCogHelperTests(unittest.TestCase):
     def test_format_events_supports_all_day_event(self):
         event = CalendarEvent("休暇", date(2026, 8, 17), date(2026, 8, 18))
         self.assertEqual(format_events([event], include_date=True), "- 08/17(月) 終日 休暇")
+
+
+class CalendarNotificationTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.channel = SimpleNamespace(send=AsyncMock())
+        self.bot = SimpleNamespace(fetch_channel=AsyncMock(return_value=self.channel), tree=Mock())
+        self.service = GoogleCalendarService(lambda: None)
+        timer = Mock()
+        with (
+            patch("cogs.calendar.get_channel_id", return_value=123),
+            patch("cogs.calendar.get_google_calendar_service", return_value=self.service),
+            patch("cogs.calendar.get_timer", return_value=timer),
+        ):
+            cog = CalendarCog(self.bot)
+            await cog.cog_load()
+        self.notify = timer.schedule.call_args.kwargs["cb"]
+
+        worker = SimpleNamespace(to_thread=AsyncMock(side_effect=lambda call, *args: call(*args)))
+        worker_patch = patch("cogs.calendar.asyncio", worker)
+        worker_patch.start()
+        self.addCleanup(worker_patch.stop)
+
+    async def test_missing_credentials_skips_notification_and_reschedules(self):
+        with (
+            patch("cogs.calendar.TIMEZONE", JST),
+            patch("cogs.calendar.datetime", wraps=datetime) as clock,
+            patch("cogs.calendar.print", create=True) as log,
+        ):
+            clock.now.return_value = datetime(2026, 8, 17, 22, tzinfo=JST)
+            next_run = await self.notify()
+
+        self.bot.fetch_channel.assert_not_awaited()
+        self.channel.send.assert_not_awaited()
+        log.assert_called_once()
+        self.assertEqual(next_run, datetime(2026, 8, 18, 22, tzinfo=JST))
+
+    async def test_empty_calendar_still_sends_notification(self):
+        self.service.get_creds = lambda: object()
+        with patch.object(self.service, "list_events", return_value=[]):
+            await self.notify()
+
+        self.channel.send.assert_awaited_once_with("## 明日の予定\n予定は登録されていません")
+
+    def test_next_notification_is_at_22_in_configured_timezone(self):
+        with (
+            patch("cogs.calendar.TIMEZONE", JST),
+            patch("cogs.calendar.datetime", wraps=datetime) as clock,
+        ):
+            clock.now.return_value = datetime(2026, 8, 17, 21, 59, tzinfo=JST)
+            next_run = CalendarCog._next_notification_time()
+
+        self.assertEqual(next_run, datetime(2026, 8, 17, 13, tzinfo=timezone.utc))
+
+
+class NotificationEventMenuTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.bot = SimpleNamespace(user=SimpleNamespace(id=7), tree=Mock())
+        self.service = GoogleCalendarService(lambda: object())
+        with (
+            patch("cogs.calendar.get_google_calendar_service", return_value=self.service),
+            patch("cogs.calendar.get_timer"),
+        ):
+            self.cog = CalendarCog(self.bot)
+        self.interaction = SimpleNamespace(
+            response=SimpleNamespace(send_message=AsyncMock(), send_modal=AsyncMock(), defer=AsyncMock()),
+            followup=SimpleNamespace(send=AsyncMock()),
+            user=SimpleNamespace(id=42),
+        )
+        self.message = SimpleNamespace(
+            author=self.bot.user, embeds=[], content="", clean_content="",
+            jump_url="https://discord.com/channels/1/2/3",
+            created_at=datetime(2026, 12, 31, 10, tzinfo=JST),
+        )
+
+    async def test_context_menu_registers_without_notification_channel(self):
+        with patch("cogs.calendar.get_channel_id", return_value=None):
+            await self.cog.cog_load()
+        menu = self.cog.notification_event_menu
+        self.assertEqual(menu.type, discord.AppCommandType.message)
+        self.bot.tree.add_command.assert_called_once_with(menu)
+        await self.cog.cog_unload()
+        self.bot.tree.remove_command.assert_called_once_with(menu.name, type=menu.type)
+
+    async def test_reservation_notification_can_be_added_to_calendar(self):
+        embed = discord.Embed(title="カーシェア予約完了")
+        embed.add_field(name="利用開始", value="2026/12/12(土) 16:20（<t:1797058800:R>）")
+        embed.add_field(name="返却予定", value="2026/12/12(土) 20:00")
+        embed.add_field(name="ステーション", value="[駅前](https://example.com/station)")
+        self.message.embeds.append(embed)
+        event = CalendarEvent("カーシェア予約完了", date(2026, 12, 12), date(2026, 12, 13))
+
+        def run_inline(call, *args):
+            return call(*args)
+
+        with (
+            patch("cogs.calendar.TIMEZONE", JST),
+            patch("utils.check_user.users", [42]),
+            patch("cogs.calendar.asyncio", SimpleNamespace(to_thread=AsyncMock(side_effect=run_inline))),
+            patch.object(self.service, "create_event", return_value=event) as create_event,
+        ):
+            await self.cog.notification_event_menu.callback(self.interaction, self.message)
+            modal = self.interaction.response.send_modal.call_args.args[0]
+            for field in modal.children:
+                field._refresh_state(self.interaction, {"value": field.default or ""})
+            await modal.on_submit(self.interaction)
+
+        self.interaction.response.defer.assert_awaited_once_with(ephemeral=True)
+        create_event.assert_called_once_with(
+            "カーシェア予約完了",
+            datetime(2026, 12, 12, 16, 20, tzinfo=JST),
+            datetime(2026, 12, 12, 20, tzinfo=JST),
+            f"元の通知: {self.message.jump_url}",
+            "駅前",
+        )
+        self.assertTrue(self.interaction.followup.send.call_args.kwargs["ephemeral"])
+
+    async def test_tracking_deadline_becomes_an_all_day_draft(self):
+        embed = discord.Embed(title="配達中")
+        embed.add_field(name="お届け予定", value="1/2 16:00まで")
+        self.message.embeds.append(embed)
+        self.message.content = "<@42> 本の配達状況が更新されました。"
+        with patch("utils.check_user.users", [42]):
+            await self.cog.notification_event_menu.callback(self.interaction, self.message)
+
+        modal = self.interaction.response.send_modal.call_args.args[0]
+        self.assertEqual(modal.summary.default, "本の受け取り")
+        self.assertEqual(modal.start.default, "2027-01-02")
+        self.assertEqual(modal.end.default, "")
+        self.assertIn("1/2 16:00まで", modal.description.default)
+
+    async def test_ticket_application_prefills_the_result_check_date(self):
+        examples = (
+            ("楽天チケット", "結果発表", "2026年10月16日(金) 昼以降", "2026-10-16"),
+            ("イープラス", "結果確認期間", "2026/08/29(土) 13:00 〜 2026/08/30(日) 18:00", "2026-08-29 13:00"),
+        )
+        for provider, field, schedule, expected in examples:
+            with self.subTest(provider=provider):
+                embed = discord.Embed(title="チケット抽選申込完了", description="テスト公演に申し込みました")
+                embed.set_footer(text=provider)
+                embed.add_field(name=field, value=schedule)
+                embed.add_field(name="第1希望", value="2027/02/28(日) 16:00開場 17:00開演")
+                self.message.embeds = [embed]
+                with patch("utils.check_user.users", [42]), patch("cogs.calendar.TIMEZONE", JST):
+                    await self.cog.notification_event_menu.callback(self.interaction, self.message)
+
+                modal = self.interaction.response.send_modal.call_args.args[0]
+                self.assertEqual(modal.summary.default, "テスト公演の抽選結果確認")
+                self.assertEqual(modal.start.default, expected)
+                self.assertFalse(modal.end.default)
+                self.assertIn(schedule, modal.description.default)
+
+    async def test_eplus_win_prefills_curtain_time_of_the_winning_choice(self):
+        embed = discord.Embed(title="抽選結果: 当選", description="テスト公演に当選しました！")
+        embed.set_footer(text="イープラス")
+        embed.add_field(name="会場", value="テストアリーナ")
+        embed.add_field(name="第1希望（落選）", value="2027/02/27(土) 15:00開場 16:00開演")
+        embed.add_field(name="第2希望（当選）", value="2027/02/28(日) 16:00開場 17:00開演\nS指定")
+        self.message.embeds.append(embed)
+        with patch("utils.check_user.users", [42]), patch("cogs.calendar.TIMEZONE", JST):
+            await self.cog.notification_event_menu.callback(self.interaction, self.message)
+
+        modal = self.interaction.response.send_modal.call_args.args[0]
+        self.assertEqual(modal.summary.default, "テスト公演")
+        self.assertEqual(modal.start.default, "2027-02-28 17:00")
+        self.assertEqual(modal.location.default, "テストアリーナ")
+        self.assertIn("16:00開場", modal.description.default)
+        self.assertIn(self.message.jump_url, modal.description.default)
+
+    async def test_rakuten_win_with_two_choices_opens_the_selected_performance(self):
+        embed = discord.Embed(title="抽選結果: 当選", description="テスト公演に当選しました！")
+        embed.set_footer(text="楽天チケット")
+        embed.add_field(name="第1希望", value="2026年12月11日(金) 19:00 / テストホール\nS席")
+        embed.add_field(name="第2希望", value="2026年12月12日(土) 18:00 / 別ホール\nアリーナ席")
+        self.message.embeds.append(embed)
+        with patch("utils.check_user.users", [42]), patch("cogs.calendar.TIMEZONE", JST):
+            await self.cog.notification_event_menu.callback(self.interaction, self.message)
+            self.interaction.response.send_modal.assert_not_awaited()
+            view = self.interaction.response.send_message.call_args.kwargs["view"]
+            self.assertTrue(self.interaction.response.send_message.call_args.kwargs["ephemeral"])
+            self.assertEqual(len(view.performance.options), 2)
+            view.performance._refresh_state(self.interaction, {"values": ["1"]})
+            await view.performance.callback(self.interaction)
+
+        modal = self.interaction.response.send_modal.call_args.args[0]
+        self.assertEqual(modal.start.default, "2026-12-12 18:00")
+        self.assertEqual(modal.location.default, "別ホール")
+
+    async def test_losing_ticket_has_no_performance_date_prefilled(self):
+        embed = discord.Embed(title="抽選結果: 落選", description="テスト公演は落選でした")
+        embed.set_footer(text="楽天チケット")
+        embed.add_field(name="第1希望", value="2026年12月11日(金) 19:00 / テストホール")
+        self.message.embeds.append(embed)
+        with patch("utils.check_user.users", [42]):
+            await self.cog.notification_event_menu.callback(self.interaction, self.message)
+
+        modal = self.interaction.response.send_modal.call_args.args[0]
+        self.assertFalse(modal.start.default)
+
+    async def test_notification_without_a_date_opens_a_blank_start_field(self):
+        self.message.embeds.append(discord.Embed(title="お知らせ"))
+        with patch("utils.check_user.users", [42]):
+            await self.cog.notification_event_menu.callback(self.interaction, self.message)
+
+        modal = self.interaction.response.send_modal.call_args.args[0]
+        self.assertEqual(modal.summary.default, "お知らせ")
+        self.assertFalse(modal.start.default)
+
+    async def test_unauthorized_user_cannot_open_or_submit_modal(self):
+        self.message.embeds.append(discord.Embed(title="お知らせ"))
+        with patch("utils.check_user.users", []):
+            await self.cog.notification_event_menu.callback(self.interaction, self.message)
+        self.interaction.response.send_modal.assert_not_awaited()
+
+        with patch("utils.check_user.users", [42]):
+            await self.cog.notification_event_menu.callback(self.interaction, self.message)
+        modal = self.interaction.response.send_modal.call_args.args[0]
+        with patch("utils.check_user.users", []):
+            await modal.on_submit(self.interaction)
+        self.interaction.response.defer.assert_not_awaited()
 
 
 if __name__ == "__main__":
