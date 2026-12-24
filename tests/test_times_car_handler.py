@@ -4,6 +4,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from utils.gmail_handlers.times_car import (
+    MAX_NOTE_LENGTH,
     RESERVATION_LIST_URL,
     TIMES_CAR_ADDRESS,
     TimesCarHandler,
@@ -336,6 +337,7 @@ class TimesCarOtherNotificationTests(TimesCarTestCase):
         for subject in (
             "【Times CAR】認証コード",
             "【Times CAR】「アプリ解施錠機能」利用登録完了のお知らせ",
+            "【Times CAR】「生体認証機能」利用登録完了のお知らせ",
             "【Times CAR】スグ乗り入会　お申し込み受付完了",
             "【Times CAR】スグ乗り入会　会員登録完了のご案内",
         ):
@@ -394,3 +396,242 @@ class TimesCarUnavailableTests(TimesCarTestCase):
             + [f"{field.name} {field.value}" for field in embed.fields]
         )
         self.assertNotIn("テスト太郎", sent_text)
+
+
+EV_RESERVED_BODY = """――――――――――――――
+【Times CAR】予約登録完了
+――――――――――――――
+
+テスト太郎 様
+
+以下の内容で予約を受付けましたので、ご確認ください。
+
+┏━━■予約内容■━━━━━┓
+
+■予約番号
+123456789
+■ステーション
+テスト駅北（ＥＶ）
+https://share.timescar.jp/view/station/detail.jsp?scd=EV01
+■車両
+bZ4X （品川 301 わ 1234:ブルー）
+■料金プラン
+時間料金
+■利用開始日時
+2026/12/17 21:15
+■返却予定日時
+2026/12/17 22:45
+■安心補償サービス
+加入する
+■追加運転者
+なし
+■利用予定時間
+1時間30分
+■課金予定料金
+2640円
+※20kmを超えてからの走行距離に対して、別途距離料金が加算されます。
+■カーシェアeチケット利用
+60分チケット
+
+┗━━━━━━━━━━━━┛
+・カーナビから予約延長をおこなうことができません。
+・ご利用中の充電はバイザーにある充電カードをご利用ください。充電による割引はありません。
+・予約時にバッテリー残量目安および航続可能距離目安は確認できません。ご出発前に必ずご確認ください。
+
+当ステーションの充電器の暗証番号は「123」です。
+
+【ご注意】
+・前面道路は左折禁止です。ご出発の際は必ず右折してください
+
+JR「テスト駅」より徒歩約3分です。
+
+■洗車報告はこちら
+https://share.timescar.jp/view/carWash/complete.jsp?bid=123456789
+"""
+
+EV_LEAF_BODY = """――――――――――――――
+【Times CAR】予約登録完了
+――――――――――――――
+
+テスト太郎 様
+
+┏━━■予約内容■━━━━━┓
+
+■予約番号
+123456790
+■ステーション
+テスト地下駐車場（ＥＶ）
+https://share.timescar.jp/view/station/detail.jsp?scd=EV02
+■車両
+リーフ(60kwh) （品川 303 わ 5678:シルバー）
+■利用開始日時
+2026/12/17 20:45
+■返却予定日時
+2026/12/17 22:00
+■安心補償サービス
+加入しない
+■利用予定時間
+1時間15分
+■課金予定料金
+1650円
+
+┗━━━━━━━━━━━━┛
+
+当ステーションの充電器の暗証番号は「456」です。
+
+【カーシェア営業時間】7：15-22：30
+・精算ゲートでは「パスカード」をご利用ください。
+
+■洗車報告はこちら
+https://share.timescar.jp/view/carWash/complete.jsp?bid=123456790
+"""
+
+EV_RETURNED_BODY = """――――――――――――――
+【Times CAR】返却証
+――――――――――――――
+
+テスト太郎 様
+
+┏━━■利用内容■━━━━━┓
+
+■予約番号
+123456789
+■ステーション
+テスト駅北（ＥＶ）
+■車両
+bZ4X （品川 301 わ 1234:ブルー）
+■利用時間
+2026/12/17 21:15 - 2026/12/17 23:11
+■走行距離
+42km
+■最高速度
+81km/h
+■時間料金
+3,520円（1時間56分）
+■距離料金
+440円
+■ペナルティ金額
+0円（00分）
+■安心補償サービス
+550円
+■合計金額
+4,510円
+
+■カーシェアeチケット割引金額
+-1760円
+――――――――――――――
+┗━━━━━━━━━━━━┛
+"""
+
+RESERVATION_REMINDER_BODY = """――――――――――――――
+【Times CAR】予約確認
+――――――――――――――
+
+テスト太郎 様
+
+この度はTimes CARをご利用いただきありがとうございます。
+あと10分で予約時間となります。
+
+┏━━■予約内容■━━━━━┓
+
+■予約番号
+123456789
+■ステーション
+テスト駅前
+https://share.timescar.jp/view/station/detail.jsp?scd=AB12
+■車両
+アクア（ハイブリッド） （品川 500 あ 1234:ブルー）
+■利用開始日時
+2026/10/06 11:45
+■返却予定日時
+2026/10/06 13:00
+■追加運転者
+なし
+
+┗━━━━━━━━━━━━┛
+
+■洗車報告はこちら
+https://share.timescar.jp/view/carWash/complete.jsp?bid=123456789
+"""
+
+
+class TimesCarEvAndAdditionalTests(TimesCarTestCase):
+    async def test_ev_reservation_shows_charger_pin_ev_notes_station_notes_and_options(self):
+        message = await self.send("【Times CAR】予約登録完了", text_payload(EV_RESERVED_BODY))
+
+        embed = message["embed"]
+        self.assertEqual(message["content"], "🚗 テスト駅北（ＥＶ）で予約しました")
+        fields = {field.name: field for field in embed.fields}
+        self.assertEqual(fields["安心補償"].value, "加入する")
+        self.assertEqual(fields["eチケット"].value, "60分チケット")
+        self.assertEqual(fields["充電器暗証番号"].value, "123")
+        self.assertFalse(fields["EV 注意事項"].inline)
+        self.assertIn("充電カードをご利用ください", fields["EV 注意事項"].value)
+        self.assertNotIn("暗証番号", fields["EV 注意事項"].value)
+        self.assertFalse(fields["ステーション案内"].inline)
+        self.assertIn("前面道路は左折禁止", fields["ステーション案内"].value)
+        self.assertIn("徒歩約3分", fields["ステーション案内"].value)
+        self.assertNotIn("暗証番号", fields["ステーション案内"].value)
+        self.assertNotIn("洗車報告", fields["ステーション案内"].value)
+
+    async def test_ev_change_also_shows_charger_pin_and_notes(self):
+        body = EV_RESERVED_BODY.replace("予約登録完了", "予約変更完了")
+        message = await self.send("【Times CAR】予約変更完了", text_payload(body))
+
+        fields = {field.name: field.value for field in message["embed"].fields}
+        self.assertEqual(fields["充電器暗証番号"], "123")
+        self.assertIn("EV 注意事項", fields)
+        self.assertIn("ステーション案内", fields)
+
+    async def test_declined_insurance_is_omitted_and_station_hours_are_shown(self):
+        message = await self.send("【Times CAR】予約登録完了", text_payload(EV_LEAF_BODY))
+
+        fields = {field.name: field.value for field in message["embed"].fields}
+        self.assertNotIn("安心補償", fields)
+        self.assertNotIn("EV 注意事項", fields)
+        self.assertEqual(fields["充電器暗証番号"], "456")
+        self.assertIn("【カーシェア営業時間】7：15-22：30", fields["ステーション案内"])
+        self.assertIn("パスカード", fields["ステーション案内"])
+
+    async def test_long_station_notes_are_truncated(self):
+        long_note = "あ" * (MAX_NOTE_LENGTH + 50)
+        body = EV_LEAF_BODY.replace("・精算ゲートでは「パスカード」をご利用ください。", long_note)
+        message = await self.send("【Times CAR】予約登録完了", text_payload(body))
+
+        fields = {field.name: field.value for field in message["embed"].fields}
+        self.assertTrue(fields["ステーション案内"].endswith("\n…(省略)"))
+        self.assertLessEqual(len(fields["ステーション案内"]), MAX_NOTE_LENGTH + 10)
+
+    async def test_return_receipt_shows_insurance_and_e_ticket_discount(self):
+        message = await self.send("【Times CAR】返却証", text_payload(EV_RETURNED_BODY))
+
+        embed = message["embed"]
+        self.assertEqual(message["content"], "✅ 返却しました（合計 4,510円）")
+        self.assertEqual([(field.name, field.value) for field in embed.fields], [
+            ("利用時間", "2026/12/17 21:15 - 23:11"),
+            ("走行距離", "42km"),
+            ("最高速度", "81km/h"),
+            ("時間料金", "3,520円（1時間56分）"),
+            ("距離料金", "440円"),
+            ("安心補償", "550円"),
+            ("合計金額", "4,510円"),
+            ("eチケット割引", "-1760円"),
+            ("ステーション", "テスト駅北（ＥＶ）"),
+            ("車両", "bZ4X （品川 301 わ 1234:ブルー）"),
+            ("予約番号", "123456789"),
+        ])
+
+    async def test_reservation_reminder_shows_start_time_and_station(self):
+        message = await self.send("【Times CAR】予約確認", text_payload(RESERVATION_REMINDER_BODY))
+
+        embed = message["embed"]
+        self.assertEqual(message["content"], "🔔 あと10分で予約時間です")
+        self.assertEqual(embed.title, "予約時間のお知らせ")
+        self.assertEqual(embed.url, RESERVATION_LIST_URL)
+        self.assertEqual([(field.name, field.value) for field in embed.fields], [
+            ("利用開始", "2026/10/06 11:45（<t:1791254700:R>）"),
+            ("返却予定", "2026/10/06 13:00"),
+            ("ステーション", "[テスト駅前](https://share.timescar.jp/view/station/detail.jsp?scd=AB12)"),
+            ("車両", "アクア（ハイブリッド） （品川 500 あ 1234:ブルー）"),
+            ("予約番号", "123456789"),
+        ])
