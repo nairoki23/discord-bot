@@ -23,7 +23,7 @@
 |---|---|---|
 | `DISCORD_TOKEN` | Bot トークン | `main.py` |
 | `MAIN_GUILD` | メインのギルド ID。`private/cogs` のコマンドはこのギルドにのみ登録する（未設定なら登録しない。後述） | `main.py` |
-| `USER` | カンマ区切りのユーザー ID。**コマンド実行許可ユーザー** かつ **BAN 対象** の両方に使われている（要確認） | `utils/check_user.py`, `cogs/ban.py`, `cogs/data_usage.py` |
+| `USER` | カンマ区切りのユーザー ID。**コマンド実行許可ユーザー** かつ **BAN 対象** の両方に使われている（要確認） | `utils/check_user.py`, `cogs/ban.py` |
 | `PHONE_NUMBER` / `YMOBILE_PASSWORD` | Y!mobile ログイン情報 | `cogs/data_usage.py` |
 | `GMAIL_TRACK_ADDRESSES` | 起動時に自動で追跡するメールアドレス（カンマ区切り） | `cogs/service/gmail.py` |
 | `GCP_PROJECT_ID` / `GCP_TOPIC_ID` / `GCP_SUBSCRIPTION_ID` | Gmail watch → Pub/Sub の設定 | `service/google/gmail/service.py` |
@@ -47,7 +47,7 @@
 |---|---|---|
 | `notification_channel_id` | 通知の送信先チャンネル（Gmail 通知、明日の予定） | `cogs/service/gmail.py`, `cogs/calendar.py` |
 | `credit_card_thread_id` | カード利用通知の送信先（未設定なら `notification_channel_id`） | `cogs/service/gmail.py` |
-| `car_channel_id` | PayPayほけん・Times CAR 通知の送信先（未設定なら `notification_channel_id`） | `cogs/service/gmail.py` |
+| `car_channel_id` | PayPayほけん・Times CAR・三井のカーシェアーズ通知の送信先（未設定なら `notification_channel_id`） | `cogs/service/gmail.py` |
 
 ---
 
@@ -117,6 +117,12 @@ Calendar と Gmail は同じ `GoogleAuth` を共有するので、一度の OAut
 `utils/check_user.interaction_user(interaction)` が `USER` に含まれるユーザーかを判定し、含まれなければ「実行権限がありません」を ephemeral で返して `False`。
 付いているコマンド: `/today` `/calendar_week` `/weather` `/calendar_add` `/usage` `/google_auth` `/gmail_*` 全部、`/status`。
 **付いていない**コマンド: `/ping` `/class` 系 `/timer` 系 `/alarm` 系 `/tracking` 系 `/spending`。
+
+### 2.4 通知からカレンダーに追加
+
+Bot の Gmail 通知や荷物追跡通知を右クリックまたは長押しし、「アプリ」から「カレンダーに追加」を選ぶ。`USER` に登録されたユーザーがタイトル・日時などを確認して送信すると、`GOOGLE_CALENDAR_ID` のカレンダーに追加する。詳細欄には元の通知へのリンクが入る。
+
+楽天チケット・イープラスの抽選申込通知は結果発表日や結果確認期間の開始を、当選通知は公演日時と会場をフォームに入れる。公演候補が複数ある場合は、登録する公演を選んでからフォームを開く。
 
 ## 3. 天気予報（`cogs/weather.py`, `func/weather/`）
 

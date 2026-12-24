@@ -9,3 +9,6 @@ from . import times_car
 from . import hellocycling
 from . import inforich
 from . import toyoko_inn
+from . import carshares
+from . import iibc
+from . import myna_portal

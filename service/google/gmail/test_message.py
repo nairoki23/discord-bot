@@ -31,6 +31,9 @@ def register_handlers(service):
     service.set_handler(handlers.hellocycling.HelloCyclingHandler(send))
     service.set_handler(handlers.inforich.InforichHandler(send))
     service.set_handler(handlers.toyoko_inn.ToyokoInnHandler(send))
+    service.set_handler(handlers.carshares.CarsharesHandler(send))
+    service.set_handler(handlers.iibc.IibcHandler(send))
+    service.set_handler(handlers.myna_portal.MynaPortalHandler(send))
     for address in handlers.credit_card.CreditCardHandler.ADDRESSES:
         service.set_handler(
             handlers.credit_card.CreditCardHandler(send, address, service.mark_as_read)
