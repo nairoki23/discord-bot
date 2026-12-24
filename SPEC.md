@@ -33,7 +33,7 @@
 | `GOOGLE_OAUTH_REDIRECT_URI` | OAuth リダイレクト先（既定 `https://nairoki.dev`） | 同上 |
 | `GOOGLE_CALENDAR_ID` | `/calendar_add` の登録先（既定 `primary`） | `service/container.py` |
 | `GOOGLE_CALENDAR_TIMEZONE` | カレンダーのタイムゾーン（既定 `Asia/Tokyo`） | `cogs/calendar.py`, `service/container.py` |
-| `WEATHER_LATITUDE` / `WEATHER_LONGITUDE` | 天気予報の地点。どちらか未設定なら天気通知と `/weather` は無効 | `cogs/weather.py` |
+| `WEATHER_LATITUDE` / `WEATHER_LONGITUDE` | 天気予報の地点。どちらか未設定なら `/weather` は無効 | `cogs/weather.py` |
 | `WEATHER_LOCATION_NAME` | 天気予報の見出しに付ける地点名（任意） | 同上 |
 | `DEBUG_WEBHOOK` | デバッグ送信用 Webhook（Gmail handler のテストスクリプトで使用） | `utils/debug.py` |
 
@@ -48,7 +48,6 @@
 | `notification_channel_id` | 通知の送信先チャンネル（Gmail 通知、明日の予定） | `cogs/service/gmail.py`, `cogs/calendar.py` |
 | `credit_card_thread_id` | カード利用通知の送信先（未設定なら `notification_channel_id`） | `cogs/service/gmail.py` |
 | `car_channel_id` | PayPayほけん・Times CAR 通知の送信先（未設定なら `notification_channel_id`） | `cogs/service/gmail.py` |
-| `weather_channel_id` | 天気予報の送信先（未設定なら `notification_channel_id`） | `cogs/weather.py` |
 
 ---
 
@@ -125,11 +124,9 @@ Open-Meteo（API キー不要）から `WEATHER_LATITUDE` / `WEATHER_LONGITUDE` 
 
 降水確率は Open-Meteo のアンサンブル予報（約 25km 格子、複数メンバー）のうち、その 1 時間（表示時刻の直前 1 時間）に 0.1mm 以上の降水を予測したメンバーの割合。日別の値は 1 時間ごとの最大値。気象庁の降水確率（6 時間に 1mm 以上）とは定義が違う。
 
-- 毎晩 22:00 に「明日の天気」を送る: 日別サマリー（天気・最高/最低気温・降水確率）と、0〜23 時の 1 時間ごとの気温・降水確率・天気。
-- 日曜 22:00 は、その前に「来週の天気」（月〜日の最高/最低気温・降水確率・天気）も送る。
-- 送信先は `weather_channel_id`（未設定なら `notification_channel_id`）。どちらも未設定、または地点未設定なら通知しない。
-- 取得失敗は `print` して次の日の通知に回す（リトライなし）。
-- `/weather [今日|明日|週間]`: 同じ内容をその場で表示（既定は明日。週間は明日から 7 日間）。
+- `/weather [今日|明日|週間]`（既定は明日）:
+  - 今日 / 明日: 日別サマリー（天気・最高/最低気温・降水確率）と、0〜23 時の 1 時間ごとの気温・降水確率・天気を表示。
+  - 週間: 明日から 7 日間の最高/最低気温・降水確率・天気を表示。
 
 ## 4. テスト
 
