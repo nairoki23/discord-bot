@@ -1,6 +1,6 @@
 # discord-bot 仕様書
 
-個人用 Discord Bot。学校の授業予定、Google Calendar、Gmail 通知（カード利用通知、PayPayほけん、楽天チケット、イープラス、Yahoo!フリマ、Times CAR など）、宅配便追跡、Y!mobile のデータ残量確認、タイマーなど、身の回りの情報を Discord に集約する。
+個人用 Discord Bot。学校の授業予定、Google Calendar、Gmail 通知（カード利用通知、PayPayほけん、楽天チケット、イープラス、Yahoo!フリマ、Times CAR、HELLO CYCLING、CHARGESPOT、東横INN など）、宅配便追跡、Y!mobile のデータ残量確認、タイマーなど、身の回りの情報を Discord に集約する。
 
 > この文書は 2026-09-26 時点のコード（`main` / `96acb65`）から読み取った現状の仕様。
 > 「こうあるべき」ではなく「今こう動いている」を書いている。意図と違う箇所は [既知の問題・要確認](#既知の問題要確認) を参照。
@@ -133,6 +133,7 @@ Open-Meteo（API キー不要）から `WEATHER_LATITUDE` / `WEATHER_LONGITUDE` 
 
 ## 4. テスト
 
+- `tests/test_gmail_process.py`: Gmail の既読付け・疎通確認、handler の振り分け（完全一致・部分一致・完全一致優先・最長一致・空アドレスの扱い）と登録一覧。
 - `tests/test_google_calendar.py`: Calendar サービス（週範囲、イベント解析、作成、バリデーション、コンテナの共有）と `parse_local_datetime` / `format_events`。Google API は Fake で差し替え。
 - `tests/test_credit_card_handler.py`: 3 社のカード通知の解析結果と Embed レイアウト、対象外件名の無視。
 - `tests/test_clear_commands.py`: コマンド全削除スクリプトの対象収集（未登録の場所は除外）と、対象ごとの clear + sync。CommandTree は Fake で差し替え。
@@ -144,7 +145,10 @@ Open-Meteo（API キー不要）から `WEATHER_LATITUDE` / `WEATHER_LONGITUDE` 
 - `tests/test_paypay_fleamarket_handler.py`: Yahoo!フリマの取引メッセージ・購入・発送通知の解析結果と Embed（計測用クエリを外したリンク）、未対応件名のテキスト送信。
 - `tests/test_alarm.py`: アラームの日時指定の解析（時刻・日付・和暦・全角・不正入力）と通知時刻の計算（未指定欄の補完、`*` の繰り返しと終了、存在しない日付）。
 - `tests/test_weather.py`: 天気予報のリクエスト引数、レスポンスの解析（欠損値）、時間別・週間・日別サマリーの整形、天気コードの表示。
-- `tests/test_times_car_handler.py`: Times CAR の予約登録・変更・取消、返却確認、返却証（ペナルティは発生時のみ）、給油割引の解析結果と Embed（受信日時のタイムスタンプ）、氏名を載せないこと、通知しない件名（認証コード・アプリ解施錠登録・入会関連）、未対応件名のテキスト送信。
+- `tests/test_times_car_handler.py`: Times CAR の予約登録・変更・取消、予約車両が利用できない可能性の連絡、返却確認、返却証（ペナルティは発生時のみ）、給油割引の解析結果と Embed（受信日時のタイムスタンプ）、氏名を載せないこと、通知しない件名（認証コード・アプリ解施錠登録・入会関連）、未対応件名のテキスト送信。
+- `tests/test_hellocycling_handler.py`: HELLO CYCLING の利用開始・返却完了（クーポン割引は適用時のみ）の解析結果と Embed（受信日時のタイムスタンプ）、氏名を載せないこと、パスワード再発行で新しいパスワードを載せないこと、お知らせ本文の定型文除去と長文の省略。
+- `tests/test_toyoko_inn_handler.py`: 東横INN の予約・変更・キャンセルの解析結果と Embed（チェックイン予定の相対時刻、受信日時のタイムスタンプ）、宿泊者名を載せないこと、未対応件名のテキスト送信、ホテルごとの送信元アドレスを部分一致で受けること。
+- `tests/test_inforich_handler.py`: CHARGESPOT の利用完了（利用金額・貸出／返却場所）と SPOTJOBS の本人確認通知（本文段落・リンク）の解析結果と Embed（受信日時のタイムスタンプ）、氏名を載せないこと、長文の省略、未対応件名のテキスト送信。
 - 実行: リポジトリ直下で `python -m unittest`（`.env` の `USER` などが読める状態で、Python 3.10+ と依存パッケージが必要）。
   - 現在の `venv/` は Python 3.9 で依存も未インストールのため、そのままでは失敗する。
 
