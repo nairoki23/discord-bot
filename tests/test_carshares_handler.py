@@ -8,14 +8,14 @@ def text_payload(text):
     return {"body": {"data": base64.urlsafe_b64encode(text.encode()).decode()}}
 
 
-BODY = """CPA20629-001　様
+BODY = """TEST0000-001　様
 
 【ご予約内容】
-予約ID: 22904626
-ステーション: 新宿サブナード（地下駐車場）（自転車禁止）
-住所: 東京都新宿区新宿３-１５-１２
+予約ID: 12345678
+ステーション: テスト駐車場（地下駐車場）（自転車禁止）
+住所: 東京都千代田区テスト１-２-３
 車名: シビック（青）
-車両No: 練馬300 わ 9422
+車両No: 品川300 わ 1234
 予約時間: 2026/12/12(土) 16:20 〜 2026/12/12(土) 20:00 (3時間40分)
 概算料金: 4840円
 """
@@ -35,7 +35,7 @@ class CarsharesHandlerTests(unittest.IsolatedAsyncioTestCase):
         })
 
         message = sent[0]
-        self.assertEqual(message["content"], "🔁 新宿サブナード（地下駐車場）（自転車禁止）で予約を変更しました")
+        self.assertEqual(message["content"], "🔁 テスト駐車場（地下駐車場）（自転車禁止）で予約を変更しました")
         self.assertEqual(message["embed"].title, "カーシェア予約変更")
         self.assertEqual(
             [(field.name, field.value) for field in message["embed"].fields],
@@ -43,11 +43,11 @@ class CarsharesHandlerTests(unittest.IsolatedAsyncioTestCase):
                 ("利用開始", "2026/12/12(土) 16:20（<t:1797060000:R>）"),
                 ("返却予定", "2026/12/12(土) 20:00"),
                 ("利用時間", "3時間40分"),
-                ("ステーション", "新宿サブナード（地下駐車場）（自転車禁止）"),
-                ("住所", "東京都新宿区新宿３-１５-１２"),
-                ("車両", "シビック（青）（練馬300 わ 9422）"),
+                ("ステーション", "テスト駐車場（地下駐車場）（自転車禁止）"),
+                ("住所", "東京都千代田区テスト１-２-３"),
+                ("車両", "シビック（青）（品川300 わ 1234）"),
                 ("概算料金", "4840円"),
-                ("予約ID", "22904626"),
+                ("予約ID", "12345678"),
             ],
         )
 

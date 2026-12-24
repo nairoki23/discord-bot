@@ -42,15 +42,15 @@ class IibcHandlerTests(unittest.IsolatedAsyncioTestCase):
             "subject": "【申込受領通知】第445回TOEIC Listening & Reading公開テスト",
             "payload": text_payload(
                 "試験日： 2026年 12月 6日（日） 午後\n"
-                "受験地： 千葉\n"
-                "オンライン番号： 10445166412\n"
-                "申込番号： 106816819\n"
+                "受験地： 東京\n"
+                "オンライン番号： 10000000001\n"
+                "申込番号： 100000001\n"
             ),
         })
 
         self.assertEqual(sent[0]["embed"].title, "TOEIC申込受付")
-        self.assertEqual(sent[0]["embed"].fields[1].value, "千葉")
-        self.assertEqual(sent[0]["embed"].fields[3].value, "106816819")
+        self.assertEqual(sent[0]["embed"].fields[1].value, "東京")
+        self.assertEqual(sent[0]["embed"].fields[3].value, "100000001")
 
     async def test_confirmation_code_is_not_sent(self):
         sent = []
