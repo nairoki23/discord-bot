@@ -15,12 +15,25 @@ TIMES_CAR_ADDRESS = "inquiry@share.timescar.jp"
 RESERVATION_LIST_URL = "https://share.timescar.jp/view/reserve/list.jsp"
 MYPAGE_URL = "https://share.timescar.jp/mypage"
 JST = ZoneInfo("Asia/Tokyo")
+MAX_NOTE_LENGTH = 600
+CHARGER_PIN_PATTERN = re.compile(r"充電器の暗証番号は[「『]([^」』]+)[」』]")
+EV_NOTICE_KEYWORDS = ("充電", "バッテリー", "航続可能距離")
+POST_BOX_END_PATTERN = re.compile(
+    r"^(?:■(?:洗車報告はこちら|出発前に|利用時アンケート|走行に支障)"
+    r"|\s*≪クルマのご利用動画≫"
+    r"|ETCカードの利用明細"
+    r"|―{4,}"
+    r"|※本メールにお心当たりのない方"
+    r"|-{10,})",
+    re.M,
+)
 
 # 件名から「【Times CAR】」を除いた部分 → 通知の種類
 SUBJECT_KINDS = {
     "予約登録完了": "予約",
     "予約変更完了": "変更",
     "予約取消完了": "取消",
+    "予約確認": "予約確認",
     "返却確認": "返却確認",
     "返却証": "返却証",
     "給油割引が適用されました": "給油割引",
@@ -30,6 +43,7 @@ SUBJECT_KINDS = {
 IGNORED_SUBJECTS = {
     "認証コード",
     "「アプリ解施錠機能」利用登録完了のお知らせ",
+    "「生体認証機能」利用登録完了のお知らせ",
     "スグ乗り入会　お申し込み受付完了",
     "スグ乗り入会　会員登録完了のご案内",
 }
@@ -118,6 +132,47 @@ class TimesCarHandler(BaseHandler):
             return f"{match.group(1)} {match.group(2)} {match.group(3)} {match.group(5)}"
         return value
 
+    @staticmethod
+    def _post_box_notes(text):
+        """枠外（┗━━┛ 以降〜定型文の手前）から充電器暗証番号・EV注意事項・ステーション案内を抽出する。"""
+        box_end = re.search(r"┗━+┛\s*\n", text)
+        if not box_end:
+            return "", "", ""
+        after = text[box_end.end():]
+        end_match = POST_BOX_END_PATTERN.search(after)
+        if end_match:
+            after = after[:end_match.start()]
+
+        charger_pin = ""
+        ev_paragraphs = []
+        station_paragraphs = []
+        for raw in re.split(r"\n\s*\n", after.strip()):
+            lines = []
+            for line in raw.splitlines():
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                pin_match = CHARGER_PIN_PATTERN.search(stripped)
+                if pin_match:
+                    if not charger_pin:
+                        charger_pin = pin_match.group(1).strip()
+                    continue
+                lines.append(stripped)
+            if not lines:
+                continue
+            paragraph = "\n".join(lines)
+            if any(keyword in paragraph for keyword in EV_NOTICE_KEYWORDS):
+                ev_paragraphs.append(paragraph)
+            else:
+                station_paragraphs.append(paragraph)
+        return charger_pin, "\n\n".join(ev_paragraphs), "\n\n".join(station_paragraphs)
+
+    @staticmethod
+    def _truncate(text, limit=MAX_NOTE_LENGTH):
+        if len(text) > limit:
+            return text[:limit] + "\n…(省略)"
+        return text
+
     def _parse(self, subject, text):
         kind = SUBJECT_KINDS.get(self._subject_body(subject))
         if kind is None:
@@ -129,6 +184,7 @@ class TimesCarHandler(BaseHandler):
             return (sections.get(label) or [""])[0] or brackets.get(label, "")
 
         station_lines = sections.get("ステーション", [])
+        charger_pin, ev_notes, station_notes = self._post_box_notes(text)
         return {
             "kind": kind,
             "number": first("予約番号"),
@@ -140,6 +196,13 @@ class TimesCarHandler(BaseHandler):
             "end": first("返却予定日時"),
             "duration": first("利用予定時間"),
             "price": first("課金予定料金"),
+            "insurance": first("安心補償サービス"),
+            "e_ticket": first("カーシェアeチケット利用"),
+            "e_ticket_discount": first("カーシェアeチケット割引金額"),
+            "charger_pin": charger_pin,
+            "ev_notes": ev_notes,
+            "station_notes": station_notes,
+            "minutes_until_start": self._match(text, r"あと(\d+分)で予約時間"),
             "minutes_left": self._match(text, r"あと(\d+分)で返却時間"),
             "used": self._period(first("利用時間")),
             "distance": first("走行距離"),
@@ -158,10 +221,10 @@ class TimesCarHandler(BaseHandler):
         return match.group(1).strip() if match else default
 
     @staticmethod
-    def _add_fields(embed, fields):
+    def _add_fields(embed, fields, *, inline=True):
         for name, value in fields:
             if value:
-                embed.add_field(name=name, value=value, inline=True)
+                embed.add_field(name=name, value=value, inline=inline)
 
     def _station_field(self, notification):
         value = notification["station"]
@@ -181,6 +244,8 @@ class TimesCarHandler(BaseHandler):
                 "取消": ("カーシェア予約取消", Color.red(), "❌", f"{station}の予約を取り消しました"),
             }[kind]
             start = n["start"] if kind == "取消" else self._with_relative(n["start"])
+            active = kind != "取消"
+            insurance = n["insurance"] if active and n["insurance"] == "加入する" else ""
             embed = Embed(title=title, description=description, color=color, url=RESERVATION_LIST_URL)
             self._add_fields(embed, [
                 ("利用開始", start or "不明"),
@@ -189,9 +254,38 @@ class TimesCarHandler(BaseHandler):
                 self._station_field(n),
                 ("車両", n["car"]),
                 ("予定料金", n["price"]),
+                ("安心補償", insurance),
+                ("eチケット", n["e_ticket"] if active else ""),
+                ("充電器暗証番号", n["charger_pin"] if active else ""),
                 ("予約番号", n["number"]),
             ])
+            if active:
+                self._add_fields(embed, [
+                    ("EV 注意事項", self._truncate(n["ev_notes"])),
+                    ("ステーション案内", self._truncate(n["station_notes"])),
+                ], inline=False)
             return emoji, embed
+
+        if kind == "予約確認":
+            description = (
+                f"あと{n['minutes_until_start']}で予約時間です"
+                if n["minutes_until_start"]
+                else "まもなく予約時間です"
+            )
+            embed = Embed(title="予約時間のお知らせ", description=description, color=Color.blue(), url=RESERVATION_LIST_URL)
+            self._add_fields(embed, [
+                ("利用開始", self._with_relative(n["start"]) or "不明"),
+                ("返却予定", n["end"]),
+                self._station_field(n),
+                ("車両", n["car"]),
+                ("充電器暗証番号", n["charger_pin"]),
+                ("予約番号", n["number"]),
+            ])
+            self._add_fields(embed, [
+                ("EV 注意事項", self._truncate(n["ev_notes"])),
+                ("ステーション案内", self._truncate(n["station_notes"])),
+            ], inline=False)
+            return "🔔", embed
 
         if kind == "返却確認":
             description = f"あと{n['minutes_left']}で返却時間です" if n["minutes_left"] else "まもなく返却時間です"
@@ -207,6 +301,7 @@ class TimesCarHandler(BaseHandler):
         if kind == "返却証":
             description = f"返却しました（合計 {n['total']}）" if n["total"] else "返却しました"
             penalty = n["penalty"] if n["penalty"] and not n["penalty"].startswith("0円") else ""
+            insurance = n["insurance"] if n["insurance"] and not n["insurance"].startswith("0円") else ""
             embed = Embed(title="カーシェア返却", description=description, color=Color.teal())
             self._add_fields(embed, [
                 ("利用時間", n["used"]),
@@ -215,7 +310,9 @@ class TimesCarHandler(BaseHandler):
                 ("時間料金", n["time_fee"]),
                 ("距離料金", n["distance_fee"]),
                 ("ペナルティ", penalty),
+                ("安心補償", insurance),
                 ("合計金額", n["total"]),
+                ("eチケット割引", n["e_ticket_discount"]),
                 self._station_field(n),
                 ("車両", n["car"]),
                 ("予約番号", n["number"]),
